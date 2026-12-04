@@ -60,7 +60,8 @@ Vervang de voorbeeld-URL en voorbeeld-datum door de echte projectgegevens:
 ```
 
 PUT gebruikt dezelfde velden. GET en POST geven daarnaast het numerieke id terug.
-De website leest nog de vaste JavaScript-array; deze wijziging voegt geen fetch-koppeling toe.
+De nieuwe React-app in `../Frontend` gebruikt deze API. De HTML-bestanden in de
+hoofdmap zijn de eerdere versie. Zie de README in de hoofdmap voor opdracht 5.
 
 ## Endpoints
 
@@ -96,6 +97,8 @@ Gebruik Swagger via HTTPS:
    Deze eigen loginroute gebruikt altijd cookies, dus `useCookies` is niet nodig.
    Swagger stuurt de cookie automatisch mee bij volgende verzoeken.
 3. `POST /auth/logout` geeft 204 en verwijdert de aanmeldcookie.
+4. `GET /auth/me` geeft bij een geldige sessie 200 met `email` en `roles`.
+   React gebruikt dit na inloggen en na herladen. Zonder sessie geeft de route 401.
 
 Alle GET-routes voor projecten en blogposts zijn publiek. POST, PUT en DELETE
 gebruiken de policy `CanEdit`, die expliciet Editor **of** Admin vereist.
