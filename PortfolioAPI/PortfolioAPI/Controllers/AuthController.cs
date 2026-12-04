@@ -42,7 +42,19 @@ public class AuthController : ControllerBase
         if (!result.Succeeded)
             return Unauthorized();
 
-        return Ok();
+        return Ok(new { message = "Ingelogd." });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> Me()
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user is null)
+            return Unauthorized();
+
+        var roles = await _userManager.GetRolesAsync(user);
+        return Ok(new { user.Email, Roles = roles });
     }
 
     [Authorize]
