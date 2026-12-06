@@ -1,8 +1,75 @@
-# Raoof Portfolio — opdracht 5
+# Raoof Portfolio — opdracht 5 en 6
 
 React met Vite gebruikt de bestaande ASP.NET Core-API en SQL Server. Projecten en blogposts komen uit de database. De HTML-bestanden in de hoofdmap zijn het eerdere portfolio; de nieuwe app staat in `Frontend`.
 
-## Lokaal starten
+## Opdracht 6 — lokaal met Docker
+
+De lokale Docker-opstelling volgt de aanpak uit les 11 en 12, aangepast aan SQL Server. GitHub Actions en publicatie op Azure zijn nog niet ingericht in deze stap.
+
+### Benodigdheden en configuratie
+
+Gebruik Docker Desktop met Linux-containers en Docker Compose. Reserveer voor deze lokale opstelling ongeveer 4 GB RAM voor Docker. Voer de onderstaande opdrachten uit vanuit de repositoryhoofdmap, waar `compose.yaml` staat.
+
+Maak daar een lokaal bestand `.env` met onderstaande instelling en vervang de voorbeeldwaarde door een eigen sterk wachtwoord:
+
+```dotenv
+MSSQL_SA_PASSWORD=VUL_HIER_JE_EIGEN_WACHTWOORD_IN
+```
+
+Gebruik een wachtwoord van minimaal acht tekens met hoofdletters, kleine letters, cijfers en een speciaal teken. `.env` is uitgesloten via `.gitignore`. Neem geen echte wachtwoorden, cookies of tokens op in commits of screenshots. `compose.yaml` leest het wachtwoord uit deze variabele.
+
+### Starten en opnieuw bouwen
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+Open `http://localhost:8080`. `dotnet run` en `npm run dev` zijn voor deze werkwijze niet nodig. Voer na codewijzigingen opnieuw `docker compose up -d --build` uit om de gewijzigde applicatie te bouwen en te starten.
+
+| Service | Werking |
+| --- | --- |
+| `web` | `Frontend/Dockerfile` bouwt React met Node en biedt de bestanden uit `dist` aan via Nginx op poort 8080. |
+| `api` | `PortfolioAPI/Dockerfile` publiceert de API met de .NET 10 SDK en voert `PortfolioAPI.dll` uit met de ASP.NET Core-runtime. |
+| `db` | De bestaande image `mcr.microsoft.com/mssql/server:2022-latest` voert SQL Server uit. Er is geen eigen database-Dockerfile. |
+
+Nginx stuurt `/api` en `/auth` door naar `http://api:8080` binnen het Compose-netwerk. Andere React-routes vallen terug op `index.html`, zodat een detailpagina rechtstreeks kan worden geopend en vernieuwd. De API bereikt SQL Server via `db,1433`. De databasebestanden staan in het benoemde volume `portfolio_portfolio-data`, gekoppeld aan `/var/opt/mssql` in de databasecontainer (bij de standaardprojectnaam `portfolio`).
+
+### Database en migrations
+
+`ConnectionStrings__DefaultConnection` in Compose overschrijft de lokale connection string voor de API-container en verwijst naar database `PortfolioDb` in de service `db`. Deze database staat los van `PortfolioDb` op de bestaande SQL Server Express-instance; oude accounts en inhoud worden niet automatisch overgenomen.
+
+De database-healthcheck moet slagen voordat Compose de API start. Bij het starten voert de API `Database.MigrateAsync()` uit en maakt zo de database en het schema aan of past ontbrekende bestaande EF Core-migrations toe. Vervolgens maakt de API de rollen Gast, Editor en Admin aan als deze ontbreken. Een apart `dotnet ef database update`-commando is voor deze lokale opstelling niet nodig.
+
+### Testaccounts en rollen in Docker
+
+1. Registreer een nieuw account via `http://localhost:8080/register`. Dit account krijgt Gast.
+2. Verbind SQL Server Management Studio met server `127.0.0.1,14330`, kies SQL Server Authentication en login `sa`. Gebruik het wachtwoord uit `.env` en schakel voor deze lokale verbinding Trust Server Certificate in. De gepubliceerde databasepoort is alleen aan `127.0.0.1` gebonden.
+3. Open `PortfolioAPI/scripts/SetUserRole.sql`. Controleer dat de query met de Docker-server is verbonden en selecteer database `PortfolioDb`.
+4. Vul bij `@Email` het geregistreerde e-mailadres in en kies bij `@Role` Gast, Editor of Admin. Voer het script uit. Het vervangt de bestaande rollen van dat account door de gekozen rol.
+5. Log op de website uit en opnieuw in om de gewijzigde rol te gebruiken.
+
+Voor de oude lokale database gebruik je in SSMS de aparte verbinding met `localhost\SQLEXPRESS` en Windows Authentication. Controleer vóór het uitvoeren van het script altijd de server én de database van het queryvenster.
+
+### Gegevensbehoud controleren
+
+1. Maak als Editor of Admin een project of blogpost aan en leg de detailpagina met titel en URL vast.
+2. Vervang de containers:
+
+   ```powershell
+   docker compose up -d --force-recreate
+   docker compose ps
+   ```
+
+3. Vernieuw dezelfde detailpagina, log zo nodig opnieuw in en controleer dat hetzelfde item nog bestaat. Maak een tweede screenshot en bewaar ook een screenshot van de drie actieve Compose-services.
+
+Op 6 december 2026 heeft de student bevestigd dat de blogpost **Docker bewaartest** na het vervangen van de containers en het vernieuwen van de pagina nog aanwezig was. De screenshots vóór en na de vervanging worden in het inleverdocument opgenomen. Het benoemde volume bleef bij deze vervanging behouden.
+
+Stoppen kan met `docker compose stop`; opnieuw starten kan met `docker compose up -d`. Ook `docker compose down` behoudt het benoemde volume. Gebruik **niet** `docker compose down -v` als je de gegevens wilt bewaren: `-v` verwijdert ook het volume.
+
+Bij problemen kun je de uitvoer bekijken met `docker compose logs --tail 100 api db web`. Controleer uitvoer op gevoelige gegevens voordat je die deelt.
+
+## Opdracht 5 — lokaal starten zonder Docker
 
 Benodigd: Node.js 22.12 of nieuwer met npm, .NET 10 SDK en SQL Server Express.
 
@@ -125,9 +192,11 @@ Brightspace vraagt één PDF met naam, studentnummer, klas, datum, repositorylin
 
 ## Cookies en CSRF vóór deployment
 
-De lokale koppeling gebruikt Identity-cookies. Wachtwoorden en sleutels worden niet in frontendbestanden of localStorage opgeslagen. Vóór publicatie moeten HTTPS, Secure/HttpOnly/SameSite, de definitieve frontend/API-adressen en eventuele CORS-instellingen worden gecontroleerd. Voor schrijfacties met cookies moet CSRF-bescherming worden ingericht en getest. De lokale Vite-proxy is geen productieconfiguratie; deze opdracht publiceert de app niet.
+De lokale koppeling gebruikt Identity-cookies. Wachtwoorden en sleutels worden niet in frontendbestanden of localStorage opgeslagen. Vóór publicatie moeten HTTPS, Secure/HttpOnly/SameSite, de definitieve frontend/API-adressen en eventuele CORS-instellingen worden gecontroleerd. Voor schrijfacties met cookies moet CSRF-bescherming worden ingericht en getest. De lokale Vite-proxy is geen productieconfiguratie. De beschreven Docker-opstelling draait lokaal via HTTP; Azure-publicatie en de bijbehorende beveiligingsinstellingen zijn nog niet afgerond.
 
 ## Bronnen en AI-gebruik
+
+Voor het Docker-deel van opdracht 6 zijn les 11 en 12 en de opdrachtomschrijving gebruikt. Codex gaf uitleg, leverde configuratievoorbeelden en uitvoercommando's en werkte dit README-gedeelte bij. De student voerde de stappen en de controle op gegevensbehoud uit. Vermeld deze hulp bij de bijbehorende bewijsstukken in de procesverantwoording.
 
 De implementatie volgt les 9 (componenten, props, state, useEffect, AbortController en React Router) en les 10 (MovieLab-formulieren, CRUD, API-bestanden, AuthContext, Identity-cookies en rollen), toegepast op de bestaande DTOs en routes.
 
