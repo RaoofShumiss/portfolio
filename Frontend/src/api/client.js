@@ -1,9 +1,19 @@
 // De gedeelde fetch-client uit les 10. De pagina geeft pad, method en body mee.
 export async function apiRequest(path, { body, ...options } = {}) {
+  const headers = new Headers(options.headers);
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  const method = (options.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    // Een nieuw token gebruikt de huidige identiteit, ook na login/logout.
+    const csrfResponse = await fetch('/auth/csrf', { credentials: 'include', cache: 'no-store' });
+    if (!csrfResponse.ok) throw new Error('Beveiligingscontrole mislukt. Vernieuw de pagina.');
+    const { token } = await csrfResponse.json();
+    headers.set('X-CSRF-TOKEN', token);
+  }
   const response = await fetch(path, {
     ...options,
     credentials: 'include',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
@@ -16,10 +26,10 @@ export async function apiRequest(path, { body, ...options } = {}) {
     };
     let message = messages[response.status] || 'De aanvraag is mislukt. Probeer het opnieuw.';
     if (response.status === 400) {
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       // Identity geeft een lijst terug; DTO-validatie geeft een errors-object terug.
       if (Array.isArray(data)) message = data.map(error => error.description).join(' ');
-      else if (data.errors) message = Object.values(data.errors).flat().join(' ');
+      else if (data?.errors) message = Object.values(data.errors).flat().join(' ');
     }
     const error = new Error(message);
     error.status = response.status;

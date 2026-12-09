@@ -31,3 +31,89 @@ jobs:
         run: |
           npm ci
           npm run build
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_AZURE_DEPLOYMENT == 'true'
+    runs-on: ubuntu-latest
+    environment: azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Registry controleren en aanmelden
+        run: |
+          set -euo pipefail
+          test -n "$ACR_NAME" && test -n "$ACR_LOGIN_SERVER"
+          actual=$(az acr show -n "$ACR_NAME" --query loginServer -o tsv)
+          test "$actual" = "$ACR_LOGIN_SERVER"
+          az acr login -n "$ACR_NAME"
+      - name: Images bouwen en publiceren
+        run: |
+          set -euo pipefail
+          docker build -f PortfolioAPI/Dockerfile -t "$ACR_LOGIN_SERVER/portfolio-api:$IMAGE_TAG" .
+          docker build -f Frontend/Dockerfile -t "$ACR_LOGIN_SERVER/portfolio-web:$IMAGE_TAG" .
+          docker push "$ACR_LOGIN_SERVER/portfolio-api:$IMAGE_TAG"
+          docker push "$ACR_LOGIN_SERVER/portfolio-web:$IMAGE_TAG"
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: azure
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: portfolio-azure
+      cancel-in-progress: false
+    env:
+      RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+      API_APP: ${{ vars.API_APP }}
+      WEB_APP: ${{ vars.WEB_APP }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # Handmatige SQL-migraties zoals toegestaan in de les; vooraf toepassen.
+      - name: Bestaande apps en gedeelde omgeving controleren
+        run: |
+          set -euo pipefail
+          test -n "$RESOURCE_GROUP" && test -n "$API_APP" && test -n "$WEB_APP" && test -n "$ACR_LOGIN_SERVER"
+          api_env=$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_APP" --query properties.environmentId -o tsv)
+          web_env=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP" --query properties.environmentId -o tsv)
+          test -n "$api_env" && test "$api_env" = "$web_env"
+      - name: API publiceren met interne HTTPS-ingress
+        run: |
+          set -euo pipefail
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$API_APP" --type internal --target-port 8080 --transport auto --allow-insecure false
+          az containerapp revision set-mode -g "$RESOURCE_GROUP" -n "$API_APP" --mode single
+          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP" --max-replicas 1 --image "$ACR_LOGIN_SERVER/portfolio-api:$IMAGE_TAG" --set-env-vars ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080 ASPNETCORE_FORWARDEDHEADERS_ENABLED=true ConnectionStrings__DefaultConnection=secretref:portfolio-db
+      - name: Web publiceren met API-adres uit Azure
+        run: |
+          set -euo pipefail
+          api_fqdn=$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_APP" --query properties.configuration.ingress.fqdn -o tsv)
+          test -n "$api_fqdn"
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$WEB_APP" --type external --target-port 8080 --transport auto --allow-insecure false
+          az containerapp revision set-mode -g "$RESOURCE_GROUP" -n "$WEB_APP" --mode single
+          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP" --max-replicas 1 --image "$ACR_LOGIN_SERVER/portfolio-web:$IMAGE_TAG" --set-env-vars "API_ORIGIN=https://$api_fqdn"
+      - name: Site en API controleren
+        run: |
+          set -euo pipefail
+          web_fqdn=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP" --query properties.configuration.ingress.fqdn -o tsv)
+          test -n "$web_fqdn"
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 10 "https://$web_fqdn/" -o /dev/null
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 10 "https://$web_fqdn/api/projects" -o /dev/null
+          echo "Publieke URL: https://$web_fqdn; commit: $IMAGE_TAG" >> "$GITHUB_STEP_SUMMARY"

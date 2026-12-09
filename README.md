@@ -4,7 +4,7 @@ React met Vite gebruikt de bestaande ASP.NET Core-API en SQL Server. Projecten e
 
 ## Opdracht 6 — lokaal met Docker
 
-De lokale Docker-opstelling volgt de aanpak uit les 11 en 12, aangepast aan SQL Server. GitHub Actions en publicatie op Azure zijn nog niet ingericht in deze stap.
+De lokale Docker-opstelling volgt de aanpak uit les 11 en 12, aangepast aan SQL Server. GitHub Actions is voorbereid; publicatie op Azure moet nog worden uitgevoerd en gecontroleerd. Zie [Azure-stappen](docs/AZURE_STAPPEN.md).
 
 ### Benodigdheden en configuratie
 
@@ -192,7 +192,7 @@ Brightspace vraagt één PDF met naam, studentnummer, klas, datum, repositorylin
 
 ## Cookies en CSRF vóór deployment
 
-De lokale koppeling gebruikt Identity-cookies. Wachtwoorden en sleutels worden niet in frontendbestanden of localStorage opgeslagen. Vóór publicatie moeten HTTPS, Secure/HttpOnly/SameSite, de definitieve frontend/API-adressen en eventuele CORS-instellingen worden gecontroleerd. Voor schrijfacties met cookies moet CSRF-bescherming worden ingericht en getest. De lokale Vite-proxy is geen productieconfiguratie. De beschreven Docker-opstelling draait lokaal via HTTP; Azure-publicatie en de bijbehorende beveiligingsinstellingen zijn nog niet afgerond.
+De lokale koppeling gebruikt Identity-cookies. Wachtwoorden en sleutels worden niet in frontendbestanden of localStorage opgeslagen. Vóór publicatie moeten HTTPS, Secure/HttpOnly/SameSite, de definitieve frontend/API-adressen en eventuele CORS-instellingen worden gecontroleerd. CSRF-bescherming is ingericht in API en React-client; de online werking moet nog worden getest. De lokale Vite-proxy is geen productieconfiguratie. De beschreven Docker-opstelling draait lokaal via HTTP; Azure-publicatie en de bijbehorende beveiligingsinstellingen zijn nog niet afgerond.
 
 ## Bronnen en AI-gebruik
 
@@ -201,4 +201,3 @@ Voor het Docker-deel van opdracht 6 zijn les 11 en 12 en de opdrachtomschrijving
 De implementatie volgt les 9 (componenten, props, state, useEffect, AbortController en React Router) en les 10 (MovieLab-formulieren, CRUD, API-bestanden, AuthContext, Identity-cookies en rollen), toegepast op de bestaande DTOs en routes.
 
 Codex heeft op verzoek de React-code geschreven, `/auth/me` toegevoegd, de loginresponse geschikt gemaakt voor de JSON-client en deze README opgesteld. Codex heeft ook build/tests en lokale controles uitgevoerd. Dit is AI-gegenereerde code en moet als zodanig per bewijsstuk worden vermeld. De student moet zelf de code nalopen, de scenario's herhalen en de werking kunnen uitleggen. Eigen controlemomenten, uren, feedback en de instelling voor AI-codeaanvulling zijn niet door Codex vastgesteld en mogen niet als voltooid worden ingevuld.
-

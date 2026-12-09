@@ -1,0 +1,14 @@
+.git
+.vs
+.tools
+**/bin
+**/obj
+**/node_modules
+**/dist
+.env
+.env.*
+!.env.example
+azure-deployment-info.txt
+**/*.user
+**/*.pfx
+**/*.pem

@@ -3,6 +3,7 @@ namespace PortfolioAPI
 {
     using Microsoft.EntityFrameworkCore;
     using Microsoft.AspNetCore.Identity;
+    using PortfolioAPI.Security;
     using PortfolioAPI.Data;
     using PortfolioAPI.Services;
 
@@ -14,7 +15,7 @@ namespace PortfolioAPI
 
             // Add services to the container.
 
-            builder.Services.AddControllers();
+            builder.Services.AddPortfolioSecurity(builder.Environment.IsDevelopment());
             builder.Services.AddIdentityApiEndpoints<IdentityUser>(options =>
                 options.User.RequireUniqueEmail = true)
                 .AddRoles<IdentityRole>()
