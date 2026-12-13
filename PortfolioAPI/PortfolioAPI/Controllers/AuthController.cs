@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using PortfolioAPI.DTOs;
@@ -9,6 +10,13 @@ namespace PortfolioAPI.Controllers;
 [Route("auth")]
 public class AuthController : ControllerBase
 {
+    [HttpGet("csrf")]
+    public IActionResult Csrf([FromServices] IAntiforgery antiforgery)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
+    }
+
     private readonly UserManager<IdentityUser> _userManager;
     private readonly SignInManager<IdentityUser> _signInManager;
 

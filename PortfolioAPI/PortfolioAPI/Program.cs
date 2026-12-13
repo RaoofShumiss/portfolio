@@ -3,6 +3,7 @@ namespace PortfolioAPI
 {
     using Microsoft.EntityFrameworkCore;
     using Microsoft.AspNetCore.Identity;
+    using Microsoft.AspNetCore.Mvc;
     using PortfolioAPI.Data;
     using PortfolioAPI.Services;
 
@@ -14,7 +15,24 @@ namespace PortfolioAPI
 
             // Add services to the container.
 
-            builder.Services.AddControllers();
+            // De ingebouwde antiforgery-filter wordt door MVC ViewFeatures geregistreerd.
+            builder.Services.AddControllersWithViews(options =>
+                options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
+            builder.Services.AddAntiforgery(options =>
+            {
+                options.HeaderName = "X-CSRF-TOKEN";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Strict;
+                options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+            });
+            builder.Services.ConfigureApplicationCookie(options =>
+            {
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+            });
             builder.Services.AddIdentityApiEndpoints<IdentityUser>(options =>
                 options.User.RequireUniqueEmail = true)
                 .AddRoles<IdentityRole>()
