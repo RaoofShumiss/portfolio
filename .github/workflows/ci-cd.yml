@@ -92,6 +92,28 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Eenmalig de oude systeemidentiteit verwijderen voor Express
+        run: |
+          set -euo pipefail
+          test "$RESOURCE_GROUP" = rg-portfolio
+          pull_id=$(az identity show -g "$RESOURCE_GROUP" -n id-portfolio --query id -o tsv)
+          test -n "$pull_id"
+          for app in portfolio-api portfolio-web; do
+            current=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app")
+            echo "$app: $(jq -r '.identity.type' <<< "$current")"
+            jq -e --arg id "$pull_id" --arg server "$ACR_LOGIN_SERVER" '
+              (.identity.userAssignedIdentities | keys | map(ascii_downcase) | index($id | ascii_downcase) != null)
+              and any(.properties.configuration.registries[]; .server == $server and
+                ((.identity // "") | ascii_downcase) == ($id | ascii_downcase))
+            ' <<< "$current" >/dev/null || { echo "Controleer id-portfolio en ACR voor $app"; exit 1; }
+          done
+          for app in portfolio-api portfolio-web; do
+            type=$(az containerapp identity show -g "$RESOURCE_GROUP" -n "$app" --query type -o tsv)
+            if [[ "$type" == *SystemAssigned* ]]; then
+              az containerapp identity remove -g "$RESOURCE_GROUP" -n "$app" --system-assigned -o none
+            fi
+            az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query '{app:name,identity:identity.type,registry:properties.configuration.registries[0].server}' -o table
+          done
       # SQL Server-migraties vooraf handmatig toepassen (optie uit de les).
       - name: API en frontend publiceren
         run: |
