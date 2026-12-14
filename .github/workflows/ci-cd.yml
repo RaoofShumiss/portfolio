@@ -93,27 +93,37 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       # SQL Server-migraties vooraf handmatig toepassen (optie uit de les).
-      - name: Nieuwe API-versie
-        run: |
-          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$API_APP" \
-            --type internal --target-port 8080 --transport auto --output none
-          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP" \
-            --image "$ACR_LOGIN_SERVER/portfolio-api:$GITHUB_SHA" \
-            --set-env-vars ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080 \
-              ASPNETCORE_FORWARDEDHEADERS_ENABLED=true ConnectionStrings__DefaultConnection=secretref:db-conn \
-            --output none
-      - name: Nieuwe frontend-versie
+      - name: API en frontend publiceren
         run: |
           set -euo pipefail
+          # Express: wijzig alleen ingress en container, zonder de identiteit opnieuw te versturen.
+          deploy_app() {
+            local app="$1" external="$2" variables="$3"
+            local current body
+            current=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app")
+            body=$(jq --arg image "$ACR_LOGIN_SERVER/$app:$GITHUB_SHA" \
+              --argjson external "$external" --argjson vars "$variables" '
+              {properties: {
+                configuration: {ingress: {external: $external, targetPort: 8080, allowInsecure: false}},
+                template: {containers: (.properties.template.containers |
+                  .[0].image = $image |
+                  .[0].env = ($vars + (.[0].env // []) | unique_by(.name)))}
+              }}' <<< "$current")
+            az rest --method patch --url "$(jq -r .id <<< "$current")?api-version=2025-07-01" \
+              --body "$body" --output none
+          }
+
+          deploy_app "$API_APP" false '[
+            {"name":"ASPNETCORE_ENVIRONMENT","value":"Production"},
+            {"name":"ASPNETCORE_HTTP_PORTS","value":"8080"},
+            {"name":"ASPNETCORE_FORWARDEDHEADERS_ENABLED","value":"true"},
+            {"name":"ConnectionStrings__DefaultConnection","secretRef":"db-conn"}
+          ]'
           API_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_APP" \
             --query properties.configuration.ingress.fqdn -o tsv)
-          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$WEB_APP" \
-            --type external --target-port 8080 --transport auto --output none
-          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP" \
-            --image "$ACR_LOGIN_SERVER/portfolio-web:$GITHUB_SHA" \
-            --set-env-vars "API_ORIGIN=https://$API_HOST" --output none
+          deploy_app "$WEB_APP" true "[{\"name\":\"API_ORIGIN\",\"value\":\"https://$API_HOST\"}]"
       - name: URL in de workflow tonen
         run: |
           WEB_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP" \
             --query properties.configuration.ingress.fqdn -o tsv)
-          printf 'Website: https://%s\n' "$WEB_HOST" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Website: https://%s\n' "$WEB_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
