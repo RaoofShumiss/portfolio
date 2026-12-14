@@ -93,51 +93,38 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       # SQL Server-migraties vooraf handmatig toepassen (optie uit de les).
-      - name: API en frontend publiceren
+      - name: Nieuwe API-versie
+        run: |
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$API_APP" \
+            --type internal --target-port 8080 --transport auto --output none
+          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP" \
+            --image "$ACR_LOGIN_SERVER/portfolio-api:$GITHUB_SHA" \
+            --set-env-vars ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080 \
+              ASPNETCORE_FORWARDEDHEADERS_ENABLED=true ConnectionStrings__DefaultConnection=secretref:db-conn \
+            --output none
+      - name: Nieuwe frontend-versie
         run: |
           set -euo pipefail
-          # Express gebruikt alleen de user-assigned identiteit voor het ophalen van images.
-          pull_id=$(az identity show -g "$RESOURCE_GROUP" -n id-portfolio --query id -o tsv)
-          test -n "$pull_id"
-          for app in portfolio-api portfolio-web; do
-            type=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query identity.type -o tsv)
-            if [[ "$type" == *SystemAssigned* ]]; then
-              az containerapp identity remove -g "$RESOURCE_GROUP" -n "$app" --system-assigned -o none
-            fi
-            az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query '{name:name,type:identity.type,registry:properties.configuration.registries[].server}' -o json
-          done
-          deploy_app() {
-            local app="$1" external="$2" variables="$3"
-            local current body
-            current=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app")
-            jq '{app:.name, identity:.identity.type, registries:[.properties.configuration.registries[]? | .server]}' <<< "$current"
-            body=$(jq --arg pull "$pull_id" --arg server "$ACR_LOGIN_SERVER" --arg image "$ACR_LOGIN_SERVER/$app:$GITHUB_SHA" \
-              --argjson external "$external" --argjson vars "$variables" '
-              {identity: {type:"UserAssigned", userAssignedIdentities:
-                ((.identity.userAssignedIdentities // {} | with_entries(select((.key | ascii_downcase) != ($pull | ascii_downcase)) | .value = {})) + {($pull): {}})},
-              properties: {
-                configuration: {
-                  registries: ([.properties.configuration.registries[]? | select(.server != $server)] + [{server:$server, identity:$pull}]),
-                  ingress: {external: $external, targetPort: 8080, allowInsecure: false}},
-                template: {containers: (.properties.template.containers |
-                  .[0].image = $image |
-                  .[0].env = ($vars + (.[0].env // []) | unique_by(.name)))}
-              }}' <<< "$current")
-            az rest --method patch --url "$(jq -r .id <<< "$current")?api-version=2025-07-01" \
-              --body "$body" --query '{app:name,identity:identity.type,state:properties.provisioningState}' -o table
-          }
-
-          deploy_app "$API_APP" false '[
-            {"name":"ASPNETCORE_ENVIRONMENT","value":"Production"},
-            {"name":"ASPNETCORE_HTTP_PORTS","value":"8080"},
-            {"name":"ASPNETCORE_FORWARDEDHEADERS_ENABLED","value":"true"},
-            {"name":"ConnectionStrings__DefaultConnection","secretRef":"db-conn"}
-          ]'
           API_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_APP" \
             --query properties.configuration.ingress.fqdn -o tsv)
-          deploy_app "$WEB_APP" true "[{\"name\":\"API_ORIGIN\",\"value\":\"https://$API_HOST\"}]"
-      - name: URL in de workflow tonen
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$WEB_APP" \
+            --type external --target-port 8080 --transport auto --output none
+          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP" \
+            --image "$ACR_LOGIN_SERVER/portfolio-web:$GITHUB_SHA" \
+            --set-env-vars "API_ORIGIN=https://$API_HOST" --output none
+      - name: Website en API controleren
         run: |
           WEB_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP" \
             --query properties.configuration.ingress.fqdn -o tsv)
           printf 'Website: https://%s\n' "$WEB_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "https://$WEB_HOST/" -o /dev/null
+          curl -fsS --retry 6 --retry-delay 5 --retry-all-errors "https://$WEB_HOST/api/projects" -o /dev/null
+      - name: Oorzaak van een mislukte deployment controleren
+        if: failure()
+        run: |
+          for app in "$API_APP" "$WEB_APP"; do
+            az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query '{name:name,host:properties.configuration.ingress.fqdn,port:properties.configuration.ingress.targetPort,image:properties.template.containers[0].image,revision:properties.latestRevisionName,ready:properties.latestReadyRevisionName}'
+            az containerapp revision list -g "$RESOURCE_GROUP" -n "$app" --query '[].{name:name,state:properties.runningState,health:properties.healthState}' -o table
+            az containerapp logs show -g "$RESOURCE_GROUP" -n "$app" --tail 60 --format text 2>&1 |
+              grep -Eio 'upstream SSL certificate[^,]*|SSL_do_handshake\(\) failed|connect\(\) failed|host not found|upstream timed out|no live upstreams|Login failed|Cannot open server|Client with IP address|[a-z.]+Exception|Error Number:[0-9]+|Now listening on: [^ ]+|no replicas|failed to resolve|connection refused|connection timed out|502 Bad Gateway' | sort -u || true
+          done
