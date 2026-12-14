@@ -99,6 +99,13 @@ jobs:
           # Express gebruikt alleen de user-assigned identiteit voor het ophalen van images.
           pull_id=$(az identity show -g "$RESOURCE_GROUP" -n id-portfolio --query id -o tsv)
           test -n "$pull_id"
+          for app in portfolio-api portfolio-web; do
+            type=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query identity.type -o tsv)
+            if [[ "$type" == *SystemAssigned* ]]; then
+              az containerapp identity remove -g "$RESOURCE_GROUP" -n "$app" --system-assigned -o none
+            fi
+            az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query '{name:name,type:identity.type,registry:properties.configuration.registries[].server}' -o json
+          done
           deploy_app() {
             local app="$1" external="$2" variables="$3"
             local current body
