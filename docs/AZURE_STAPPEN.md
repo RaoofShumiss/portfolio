@@ -1,12 +1,12 @@
 # Azure-inrichting voor Portfolio
 
-De workflow is voorbereid; een live deployment moet nog worden uitgevoerd en gecontroleerd. Volg de eenmalige inrichting uit les 11/12 met SQL Server als eigen databaseprovider.
+De workflow publiceert de website en de API naar Azure Container Apps Express. De database draait op Azure SQL.
 
 ## Bestaande resources
 
 Hergebruik `rg-portfolio`, ACR `raoofportfolioacr` (Basic, Germany West Central) en SQL-server `raoof-portfolio-sql.database.windows.net`, database `PortfolioDb` (Denmark East). Kopieer de volledige ACR Login server uit Overview, inclusief gegenereerde suffix. Kies voor nieuwe resources een toegestane regio. Maak geen tweede registry of database.
 
-Maak één gezamenlijke Consumption Container Apps environment, API met interne ingress en web met publieke HTTPS-ingress. Gebruik bij de eerste creatie de publieke quickstart-image met de daarbij passende poort. De workflow stelt daarna 8080 in. Beide apps: single revision, maximaal één replica, Allow insecure connections uit. Minimum nul kan een koude start geven. Gebruik geen Express environment met onverenigbare Azure Monitor-configuratie.
+De apps `portfolio-web` en `portfolio-api` delen de Express-omgeving `portfolio-env` in Italy North. Met interne ingress kreeg Nginx bij een verzoek aan de API een 404, terwijl beide apps gezond waren. [Express ondersteunt geen interne service discovery](https://learn.microsoft.com/en-us/azure/container-apps/express-overview). Daarom gebruikt de workflow voor beide apps externe HTTPS-ingress met doelpoort 8080 en staat Allow insecure connections uit. Dit wijkt af van de interne API uit de les.
 
 Koppel de user-assigned managed identity `id-portfolio` aan beide apps. Geef deze identiteit AcrPull op de registry en gebruik haar voor het ophalen van images. Houd ACR admin uit.
 
@@ -35,7 +35,7 @@ De workflow stelt bij het publiceren van de API de volgende variabelen in:
 | ConnectionStrings__DefaultConnection | `secretref:db-conn` |
 | ASPNETCORE_FORWARDEDHEADERS_ENABLED | true |
 
-`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` is uitsluitend bedoeld voor deze vertrouwde proxyopstelling met interne API-ingress. Maak de API niet publiek.
+Azure beëindigt HTTPS vóór de container en overschrijft de header `X-Forwarded-Proto`. ASP.NET Core gebruikt die header om HTTPS te herkennen. De API is rechtstreeks bereikbaar. De API controleert daarom zelf de gebruikersrol bij het wijzigen van projecten en blogs en valideert het CSRF-token bij schrijfacties.
 
 ## GitHub OIDC
 
@@ -58,7 +58,7 @@ Zet pas als alles klaarstaat de repository variable `ENABLE_AZURE_DEPLOYMENT` op
 
 ## Proxy en beveiliging
 
-Frontend/nginx.conf is een runtime-template: alleen API_ORIGIN wordt vervangen. Lokaal is dit http://api:8080, op Azure de interne HTTPS-hostnaam die de workflow opvraagt. React-routes gebruiken index.html als fallback.
+React stuurt verzoeken naar dezelfde host als de website. Nginx stuurt `/api` en `/auth` door naar `API_ORIGIN`. Lokaal is dit `http://api:8080`. In Azure vraagt de workflow het publieke HTTPS-adres van de API op. Nginx controleert de certificaatketen. React-routes gebruiken index.html als fallback.
 
 React vraagt voor iedere schrijfactie een token via GET /auth/csrf en stuurt X-CSRF-TOKEN. De API valideert onveilige controllerrequests, inclusief register/login/logout. Cookies zijn HttpOnly, in Production ook Secure. Live HTTPS, cookieflags en geweigerde CSRF-requests moeten nog worden gecontroleerd. Data Protection-sleutels zijn niet persistent: na een containervervanging kan opnieuw inloggen nodig zijn. Databasegegevens blijven bestaan.
 
