@@ -8,11 +8,11 @@ Hergebruik `rg-portfolio`, ACR `raoofportfolioacr` (Basic, Germany West Central)
 
 Maak één gezamenlijke Consumption Container Apps environment, API met interne ingress en web met publieke HTTPS-ingress. Gebruik bij de eerste creatie de publieke quickstart-image met de daarbij passende poort. De workflow stelt daarna 8080 in. Beide apps: single revision, maximaal één replica, Allow insecure connections uit. Minimum nul kan een koude start geven. Gebruik geen Express environment met onverenigbare Azure Monitor-configuratie.
 
-Geef iedere app een managed identity met AcrPull op de registry en configureer die identity voor het ophalen van images. Houd ACR admin uit.
+Koppel de user-assigned managed identity `id-portfolio` aan beide apps. Geef deze identiteit AcrPull op de registry en gebruik haar voor het ophalen van images. Houd ACR admin uit.
 
 ## SQL en migrations
 
-Beperk de SQL-firewall tot je eigen beheer-IP en de uitgaande IP-adressen van de API. Geen regel voor alle internetadressen. Maak op de API het secret `portfolio-db`:
+De API gaf geen uitgaande IP-adressen terug. Daarom staat naast het beheer-IP ook de firewallregel `AllowAzureServices` aan. Die laat ook verbindingen uit andere Azure-abonnementen toe. SQL-authenticatie blijft vereist. Maak op de API het secret `db-conn`:
 
 ```text
 Server=tcp:raoof-portfolio-sql.database.windows.net,1433;Database=PortfolioDb;User ID=portfolioadmin;Password=<eigen wachtwoord>;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60
@@ -26,17 +26,26 @@ Gebruik de handmatige migrationroute die de les expliciet toestaat. De eerste mi
 
 Dit gebruikt de lokaal aanwezige EF-tool. Op een andere laptop is een passende EF 10-tool nodig. Verwijder daarna de tijdelijke variabele en beheerfirewallregel. Geen migration bundle of DB-secret in GitHub nodig. De API controleert bij starten ook op ontbrekende migrations en maakt de rollen; de huidige runtimeaccount heeft hiervoor schemarechten nodig.
 
-De workflow zet Production en koppelt de connectionstring aan `secretref:portfolio-db`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` is uitsluitend bedoeld voor deze vertrouwde proxyopstelling met interne API-ingress. Maak de API niet publiek.
+De workflow stelt bij het publiceren van de API de volgende variabelen in:
+
+| Naam | Waarde |
+| --- | --- |
+| ASPNETCORE_ENVIRONMENT | Production |
+| ASPNETCORE_HTTP_PORTS | 8080 |
+| ConnectionStrings__DefaultConnection | `secretref:db-conn` |
+| ASPNETCORE_FORWARDEDHEADERS_ENABLED | true |
+
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` is uitsluitend bedoeld voor deze vertrouwde proxyopstelling met interne API-ingress. Maak de API niet publiek.
 
 ## GitHub OIDC
 
-Maak environment `azure`, beperk deployment tot main. Maak volgens de les een Entra-appregistratie/service principal met federated credential voor jouw repository en environment azure. Contributor op rg-portfolio, AcrPush op de ACR. Als schoolrechten ontbreken, volg de ondersteuningsprocedure van de opleiding.
+Maak de GitHub-environment `azure` en beperk deployments tot `main`. Maak in Azure de user-assigned managed identity `id-github-portfolio` met een federated credential voor `RaoofShumiss/portfolio` en environment `azure`. Geef deze identiteit Contributor op `rg-portfolio` en AcrPush op de ACR.
 
 Environment variables in GitHub environment azure:
 
 | Naam | Waarde |
 | --- | --- |
-| AZURE_CLIENT_ID | Application/client ID |
+| AZURE_CLIENT_ID | Client ID van `id-github-portfolio` |
 | AZURE_TENANT_ID | Directory/tenant ID |
 | AZURE_SUBSCRIPTION_ID | Subscription ID |
 | RESOURCE_GROUP | rg-portfolio |
@@ -55,7 +64,7 @@ React vraagt voor iedere schrijfactie een token via GET /auth/csrf en stuurt X-C
 
 ## Bewijs en tweede release
 
-Controleer online registratie/login/logout, Gast/Editor/Admin, lijsten/details/CRUD voor projecten en blogs, directe detailrefresh en ontbrekende/ongeldige CSRF-token (400). De workflow controleert alleen bereikbaarheid van site en projecten-API.
+Controleer online registratie/login/logout, Gast/Editor/Admin, lijsten/details/CRUD voor projecten en blogs, directe detailrefresh en ontbrekende/ongeldige CSRF-token (400). De workflow toont de publieke URL; voer deze functionele controles zelf uit.
 
 Maak een item, bewaar URL/screenshot, wijzig zichtbare tekst en publiceer opnieuw. Bewaar beide succesvolle runlinks met commits en bewijs dat het item blijft bestaan. Voeg de publieke URL, scenarioresultaten, architectuur en twee ontwerpkeuzes toe aan de PDF. Beschrijf werkelijk AI-gebruik, bronnen, feedback en uren per LU. Vul resultaten pas in na uitvoering.
 
