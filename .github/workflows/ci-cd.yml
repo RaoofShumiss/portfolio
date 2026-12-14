@@ -92,47 +92,32 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Eenmalig de oude systeemidentiteit verwijderen voor Express
-        run: |
-          set -euo pipefail
-          test "$RESOURCE_GROUP" = rg-portfolio
-          pull_id=$(az identity show -g "$RESOURCE_GROUP" -n id-portfolio --query id -o tsv)
-          test -n "$pull_id"
-          for app in portfolio-api portfolio-web; do
-            current=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app")
-            echo "$app: $(jq -r '.identity.type' <<< "$current")"
-            jq -e --arg id "$pull_id" --arg server "$ACR_LOGIN_SERVER" '
-              (.identity.userAssignedIdentities | keys | map(ascii_downcase) | index($id | ascii_downcase) != null)
-              and any(.properties.configuration.registries[]; .server == $server and
-                ((.identity // "") | ascii_downcase) == ($id | ascii_downcase))
-            ' <<< "$current" >/dev/null || { echo "Controleer id-portfolio en ACR voor $app"; exit 1; }
-          done
-          for app in portfolio-api portfolio-web; do
-            type=$(az containerapp identity show -g "$RESOURCE_GROUP" -n "$app" --query type -o tsv)
-            if [[ "$type" == *SystemAssigned* ]]; then
-              az containerapp identity remove -g "$RESOURCE_GROUP" -n "$app" --system-assigned -o none
-            fi
-            az containerapp show -g "$RESOURCE_GROUP" -n "$app" --query '{app:name,identity:identity.type,registry:properties.configuration.registries[0].server}' -o table
-          done
       # SQL Server-migraties vooraf handmatig toepassen (optie uit de les).
       - name: API en frontend publiceren
         run: |
           set -euo pipefail
-          # Express: wijzig alleen ingress en container, zonder de identiteit opnieuw te versturen.
+          # Express gebruikt alleen de user-assigned identiteit voor het ophalen van images.
+          pull_id=$(az identity show -g "$RESOURCE_GROUP" -n id-portfolio --query id -o tsv)
+          test -n "$pull_id"
           deploy_app() {
             local app="$1" external="$2" variables="$3"
             local current body
             current=$(az containerapp show -g "$RESOURCE_GROUP" -n "$app")
-            body=$(jq --arg image "$ACR_LOGIN_SERVER/$app:$GITHUB_SHA" \
+            jq '{app:.name, identity:.identity.type, registries:[.properties.configuration.registries[]? | .server]}' <<< "$current"
+            body=$(jq --arg pull "$pull_id" --arg server "$ACR_LOGIN_SERVER" --arg image "$ACR_LOGIN_SERVER/$app:$GITHUB_SHA" \
               --argjson external "$external" --argjson vars "$variables" '
-              {properties: {
-                configuration: {ingress: {external: $external, targetPort: 8080, allowInsecure: false}},
+              {identity: {type:"UserAssigned", userAssignedIdentities:
+                ((.identity.userAssignedIdentities // {} | with_entries(select((.key | ascii_downcase) != ($pull | ascii_downcase)) | .value = {})) + {($pull): {}})},
+              properties: {
+                configuration: {
+                  registries: ([.properties.configuration.registries[]? | select(.server != $server)] + [{server:$server, identity:$pull}]),
+                  ingress: {external: $external, targetPort: 8080, allowInsecure: false}},
                 template: {containers: (.properties.template.containers |
                   .[0].image = $image |
                   .[0].env = ($vars + (.[0].env // []) | unique_by(.name)))}
               }}' <<< "$current")
             az rest --method patch --url "$(jq -r .id <<< "$current")?api-version=2025-07-01" \
-              --body "$body" --output none
+              --body "$body" --query '{app:name,identity:identity.type,state:properties.provisioningState}' -o table
           }
 
           deploy_app "$API_APP" false '[
