@@ -46,6 +46,6 @@ export default function App() {
         <Route path="*" element={<section><h2>Pagina niet gevonden</h2><Link to="/">Terug naar home</Link></section>} />
       </Routes>
     </main>
-    <footer className="container">Raoof Portfolio · WPFW</footer>
+    <footer className="container">Raoof Portfolio · WPFW · Versie 2</footer>
   </>;
 }
